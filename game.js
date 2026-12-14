@@ -568,7 +568,18 @@ const ENDINGS = {
 function triggerEnding(key) {
   state.phase = 'ended';
   state.ending = key;
+  reportSoloResult(key);
   renderAll();
+}
+
+// Tell the hub the run ended so a signed-in player gets the result by email (guests and offline copies: nothing happens).
+function reportSoloResult(key) {
+  if (!/(^|\.)geeb\.us$/.test(location.hostname)) return;
+  try {
+    const e = ENDINGS[key];
+    fetch('https://games.geeb.us/api/solo', { method: 'POST', credentials: 'include', keepalive: true, headers: { 'content-type': 'text/plain' },
+      body: JSON.stringify({ game: 'btscb', outcome: 'finished', id: Math.random().toString(36).slice(2, 12) + Date.now().toString(36), detail: e ? 'Ending: ' + e.title : '' }) }).catch(() => {});
+  } catch (err) { /* never affects play */ }
 }
 
 // ---------- Rendering ----------
