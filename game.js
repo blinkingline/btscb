@@ -568,18 +568,47 @@ const ENDINGS = {
 function triggerEnding(key) {
   state.phase = 'ended';
   state.ending = key;
-  reportSoloResult(key);
+  const runId = reportSoloResult(key);
+  showBggButton(runId, key);
   renderAll();
 }
 
 // Tell the hub the run ended so a signed-in player gets the result by email (guests and offline copies: nothing happens).
 function reportSoloResult(key) {
-  if (!/(^|\.)geeb\.us$/.test(location.hostname)) return;
+  if (!/(^|\.)geeb\.us$/.test(location.hostname)) return '';
+  const id = Math.random().toString(36).slice(2, 12) + Date.now().toString(36);
   try {
     const e = ENDINGS[key];
     fetch('https://games.geeb.us/api/solo', { method: 'POST', credentials: 'include', keepalive: true, headers: { 'content-type': 'text/plain' },
-      body: JSON.stringify({ game: 'btscb', outcome: 'finished', id: Math.random().toString(36).slice(2, 12) + Date.now().toString(36), detail: e ? 'Ending: ' + e.title : '' }) }).catch(() => {});
+      body: JSON.stringify({ game: 'btscb', outcome: 'finished', id, detail: e ? 'Ending: ' + e.title : '' }) }).catch(() => {});
   } catch (err) { /* never affects play */ }
+  return id;
+}
+
+// "Log to BGG" on the ending screen: with a BGG password saved on the hub the play is recorded in one click; otherwise BGG's form opens.
+async function showBggButton(id, key) {
+  const host = document.getElementById('ending-bgg');
+  if (!host) return;
+  host.textContent = '';
+  if (!id) return;
+  const HUB = 'https://games.geeb.us', BGG_ID = 404720;
+  let user = null;
+  try { const r = await fetch(HUB + '/api/me', { credentials: 'include' }); user = r.ok ? (await r.json()).user : null; } catch (err) { return; }
+  if (!user) return;
+  if (!user.bgg) { host.innerHTML = '<a class="btn" href="' + HUB + '/#profile" target="_blank" rel="noopener">Set your BGG name to log plays</a>'; return; }
+  const b = document.createElement('button'); b.className = 'btn'; b.textContent = user.bggLogin ? 'Log to BGG' : 'Log on BGG';
+  const note = document.createElement('span'); note.className = 'tagline';
+  b.onclick = async () => {
+    if (user.bggLogin) {
+      try {
+        const r = await fetch(HUB + '/api/bgg/log', { method: 'POST', credentials: 'include', headers: { 'content-type': 'text/plain' }, body: JSON.stringify({ game: 'btscb', solo: id }) });
+        if (r.ok) { b.textContent = 'Logged on BGG ✓'; b.disabled = true; note.textContent = ''; return; }
+        note.textContent = ((await r.json().catch(() => ({}))).error || 'Could not log it automatically.') + ' The BGG form is open.';
+      } catch (err) { note.textContent = 'Could not reach the hub. The BGG form is open.'; }
+    }
+    window.open('https://boardgamegeek.com/geekplay.php?action=new&objecttype=thing&objectid=' + BGG_ID, '_blank', 'noopener');
+  };
+  host.append(b, ' ', note);
 }
 
 // ---------- Rendering ----------
